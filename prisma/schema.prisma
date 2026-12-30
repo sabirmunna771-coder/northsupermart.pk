@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Category {
+  id        String    @id @default(cuid())
+  slug      String    @unique
+  name      String
+  image     String    @default("")
+  sortOrder Int       @default(0)
+  products  Product[]
+  createdAt DateTime  @default(now())
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String   @default("")
+  price       Int
+  salePrice   Int?
+  stock       Int      @default(0)
+  image       String   @default("")
+  gallery     String[] @default([])
+  featured    Boolean  @default(false)
+  active      Boolean  @default(true)
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  reviews     Review[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Slide {
+  id         String  @id @default(cuid())
+  title      String
+  subtitle   String  @default("")
+  image      String  @default("")
+  buttonText String  @default("Shop Now")
+  link       String  @default("/shop")
+  active     Boolean @default(true)
+  sortOrder  Int     @default(0)
+}
+
+model Banner {
+  id         String    @id @default(cuid())
+  title      String
+  subtitle   String    @default("")
+  image      String    @default("")
+  buttonText String    @default("Shop Sale")
+  link       String    @default("/shop")
+  active     Boolean   @default(true)
+  sortOrder  Int       @default(0)
+  endsAt     DateTime?
+}
+
+model Coupon {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  type      String    @default("percent") // percent | flat
+  value     Int       @default(10)
+  minOrder  Int       @default(0)
+  active    Boolean   @default(true)
+  expiresAt DateTime?
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  orderNumber   String      @unique
+  customerName  String
+  phone         String
+  address       String
+  city          String      @default("")
+  notes         String      @default("")
+  subtotal      Int
+  discount      Int         @default(0)
+  delivery      Int         @default(0)
+  total         Int
+  couponCode    String      @default("")
+  paymentMethod String      @default("Cash on Delivery")
+  status        String      @default("Pending") // Pending|Confirmed|Shipped|Delivered|Cancelled
+  items         OrderItem[]
+  createdAt     DateTime    @default(now())
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String?
+  name      String
+  price     Int
+  quantity  Int
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String
+  rating    Int      @default(5)
+  comment   String   @default("")
+  status    String   @default("Pending") // Pending|Approved|Rejected
+  createdAt DateTime @default(now())
+}
+
+model Setting {
+  key   String @id
+  value String @default("")
+}

@@ -1,0 +1,215 @@
+"use client";
+import Link from "next/link";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { effectivePrice, money, type Banner, type Product, type Settings, type Slide } from "@/lib/fallback";
+
+type CartItem = { id: string; quantity: number };
+type StoreCtx = {
+  products: Product[]; settings: Settings; cart: CartItem[]; wishlist: string[];
+  addToCart: (id: string, qty?: number) => void; setQty: (id: string, qty: number) => void;
+  toggleWishlist: (id: string) => void; clearCart: () => void; openCart: () => void;
+};
+const Ctx = createContext<StoreCtx>(null as any);
+export const useStore = () => useContext(Ctx);
+
+export function StoreProvider({ products, settings, children }: { products: Product[]; settings: Settings; children: React.ReactNode }) {
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [wishlist, setWishlist] = useState<string[]>([]);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    try {
+      setCart(JSON.parse(localStorage.getItem("nsm_cart") || "[]"));
+      setWishlist(JSON.parse(localStorage.getItem("nsm_wishlist") || "[]"));
+    } catch {}
+  }, []);
+  useEffect(() => { localStorage.setItem("nsm_cart", JSON.stringify(cart)); }, [cart]);
+  useEffect(() => { localStorage.setItem("nsm_wishlist", JSON.stringify(wishlist)); }, [wishlist]);
+  const value: StoreCtx = {
+    products, settings, cart, wishlist,
+    addToCart: (id, qty = 1) => { setCart((c) => { const f = c.find((i) => i.id === id); return f ? c.map((i) => i.id === id ? { ...i, quantity: i.quantity + qty } : i) : [...c, { id, quantity: qty }]; }); setDrawer(true); },
+    setQty: (id, qty) => setCart((c) => qty <= 0 ? c.filter((i) => i.id !== id) : c.map((i) => i.id === id ? { ...i, quantity: qty } : i)),
+    toggleWishlist: (id) => setWishlist((w) => w.includes(id) ? w.filter((x) => x !== id) : [...w, id]),
+    clearCart: () => setCart([]), openCart: () => setDrawer(true),
+  };
+  return <Ctx.Provider value={value}>{children}<CartDrawer open={drawer} close={() => setDrawer(false)} /></Ctx.Provider>;
+}
+
+export const cartLines = (cart: CartItem[], products: Product[]) =>
+  cart.map((i) => ({ ...i, product: products.find((p) => p.id === i.id)! })).filter((l) => l.product);
+export const cartSubtotal = (cart: CartItem[], products: Product[]) =>
+  cartLines(cart, products).reduce((s, l) => s + effectivePrice(l.product) * l.quantity, 0);
+
+function CartDrawer({ open, close }: { open: boolean; close: () => void }) {
+  const { cart, products, setQty } = useStore();
+  const lines = cartLines(cart, products);
+  if (!open) return null;
+  return (
+    <div className="overlay" onClick={close}>
+      <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="Shopping cart">
+        <div className="drawer-head"><h3>Your Cart</h3><button className="icon-btn" onClick={close} aria-label="Close cart">✕</button></div>
+        {lines.length === 0 ? <p className="muted pad">Your cart is empty.</p> : lines.map((l) => (
+          <div className="cart-line" key={l.id}>
+            <img src={l.product.image} alt={l.product.name} />
+            <div className="grow"><strong>{l.product.name}</strong><span>{money(effectivePrice(l.product))}</span>
+              <div className="qty"><button onClick={() => setQty(l.id, l.quantity - 1)}>−</button><b>{l.quantity}</b><button onClick={() => setQty(l.id, l.quantity + 1)}>+</button></div>
+            </div>
+            <strong>{money(effectivePrice(l.product) * l.quantity)}</strong>
+          </div>
+        ))}
+        {lines.length > 0 && <>
+          <div className="drawer-total"><span>Subtotal</span><strong>{money(cartSubtotal(cart, products))}</strong></div>
+          <p className="muted small">Delivery and coupon discount are calculated at checkout.</p>
+          <Link href="/checkout" className="btn gold full" onClick={close}>Checkout — Cash on Delivery</Link>
+          <Link href="/shop" className="btn ghost full" onClick={close}>Continue Shopping</Link>
+        </>}
+      </aside>
+    </div>
+  );
+}
+
+export function Header({ categories }: { categories: { slug: string; name: string }[] }) {
+  const { cart, wishlist, settings, openCart } = useStore();
+  const count = cart.reduce((s, i) => s + i.quantity, 0);
+  return (
+    <>
+      <div className="announcement">{settings.announcement}</div>
+      <header className="header">
+        <div className="wrap header-row">
+          <Link href="/" aria-label="North Super Mart home"><img className="logo" src="/images/logo.svg" alt="North Super Mart — Premium Shopping From The North" /></Link>
+          <form className="search" action="/shop"><input name="q" placeholder="Search dry fruits, shilajit, perfume, watches…" aria-label="Search products" /><button>Search</button></form>
+          <nav className="header-actions">
+            <Link href="/wishlist" aria-label="Wishlist">♡{wishlist.length > 0 && <em>{wishlist.length}</em>}</Link>
+            <Link href="/track" aria-label="Track order">▣</Link>
+            <button onClick={openCart} aria-label="Open cart">🛒{count > 0 && <em>{count}</em>}</button>
+          </nav>
+        </div>
+        <nav className="wrap cat-nav">
+          <Link href="/shop">All Products</Link>
+          {categories.map((c) => <Link key={c.slug} href={`/shop?category=${c.slug}`}>{c.name}</Link>)}
+          <Link href="/faq">FAQ</Link><Link href="/contact">Contact</Link>
+        </nav>
+      </header>
+    </>
+  );
+}
+
+export function Footer({ categories }: { categories: { slug: string; name: string }[] }) {
+  const { settings } = useStore();
+  return (
+    <footer className="footer">
+      <div className="wrap footer-grid">
+        <div>
+          <img className="logo footer-logo" src="/images/logo.svg" alt="North Super Mart" />
+          <p>Premium Shopping From The North. Quality products from Gilgit-Baltistan and trusted brands, delivered across Pakistan with Cash on Delivery.</p>
+        </div>
+        <div><h4>Shop</h4>{categories.map((c) => <Link key={c.slug} href={`/shop?category=${c.slug}`}>{c.name}</Link>)}</div>
+        <div><h4>Help</h4>
+          <Link href="/track">Track Your Order</Link><Link href="/faq">Frequently Asked Questions</Link>
+          <Link href="/returns">Returns &amp; Exchange</Link><Link href="/privacy">Privacy Policy</Link>
+          <Link href="/terms">Terms of Service</Link><Link href="/contact">Contact Us</Link>
+        </div>
+        <div><h4>Contact</h4>
+          <a href={`tel:${settings.phone1.replace(/\s/g, "")}`}>{settings.phone1}</a>
+          <a href={`tel:${settings.phone2.replace(/\s/g, "")}`}>{settings.phone2}</a>
+          <a href={`https://wa.me/${settings.whatsapp}`} target="_blank" rel="noreferrer">WhatsApp Us</a>
+          {settings.email && <a href={`mailto:${settings.email}`}>{settings.email}</a>}
+          <span>{settings.address}</span>
+        </div>
+      </div>
+      <div className="wrap footer-bottom">© {new Date().getFullYear()} North Super Mart — northsupermart.pk. All rights reserved.</div>
+    </footer>
+  );
+}
+
+export function MobileNav() {
+  const { cart, wishlist, openCart } = useStore();
+  const count = cart.reduce((s, i) => s + i.quantity, 0);
+  return (
+    <nav className="mobile-nav" aria-label="Mobile navigation">
+      <Link href="/"><span>⌂</span>Home</Link>
+      <Link href="/shop"><span>▦</span>Shop</Link>
+      <button onClick={openCart}><span>🛒</span>Cart{count > 0 && <em>{count}</em>}</button>
+      <Link href="/wishlist"><span>♡</span>Wishlist{wishlist.length > 0 && <em>{wishlist.length}</em>}</Link>
+      <Link href="/track"><span>▣</span>Orders</Link>
+    </nav>
+  );
+}
+
+export function Stars({ rating }: { rating: number }) {
+  return <span className="stars" aria-label={`${rating.toFixed(1)} out of 5 stars`}>{"★".repeat(Math.round(rating))}<span className="stars-off">{"★".repeat(5 - Math.round(rating))}</span></span>;
+}
+
+export function ProductCard({ product }: { product: Product }) {
+  const { addToCart, wishlist, toggleWishlist, settings } = useStore();
+  const price = effectivePrice(product);
+  const off = product.salePrice ? Math.round((1 - product.salePrice / product.price) * 100) : 0;
+  const wa = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(`Hello! I want to order ${product.name} (${money(price)}) from North Super Mart.`)}`;
+  return (
+    <article className="card">
+      <Link href={`/product/${product.slug}`} className="card-img">
+        <img src={product.image} alt={product.name} loading="lazy" />
+        {off > 0 && <span className="badge">-{off}%</span>}
+        {product.stock <= 0 && <span className="badge out">Out of Stock</span>}
+        {product.stock > 0 && product.stock <= 5 && <span className="badge low">Only {product.stock} left</span>}
+      </Link>
+      <button className={`heart ${wishlist.includes(product.id) ? "on" : ""}`} onClick={() => toggleWishlist(product.id)} aria-label="Add to wishlist">♥</button>
+      <div className="card-body">
+        <span className="card-cat">{product.category.name}</span>
+        <Link href={`/product/${product.slug}`}><h3>{product.name}</h3></Link>
+        {product.reviewCount > 0 && <div className="rating"><Stars rating={product.rating} /> <small>({product.reviewCount})</small></div>}
+        <div className="price"><strong>{money(price)}</strong>{product.salePrice && <s>{money(product.price)}</s>}</div>
+        {product.salePrice && <small className="save">You save {money(product.price - product.salePrice)}</small>}
+        <div className="card-actions">
+          <button className="btn green" disabled={product.stock <= 0} onClick={() => addToCart(product.id)}>Add to Cart</button>
+          <a className="btn wa" href={wa} target="_blank" rel="noreferrer" aria-label="Order on WhatsApp">WhatsApp</a>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function HeroSlider({ slides }: { slides: Slide[] }) {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (slides.length < 2) return;
+    const t = setInterval(() => setI((v) => (v + 1) % slides.length), 5000);
+    return () => clearInterval(t);
+  }, [slides.length]);
+  const s = slides[i] ?? slides[0];
+  if (!s) return null;
+  return (
+    <section className="hero">
+      {slides.map((sl, idx) => <img key={sl.id} src={sl.image} alt="" className={idx === i ? "hero-img on" : "hero-img"} />)}
+      <div className="hero-shade" />
+      <div className="wrap hero-content">
+        <span className="eyebrow">North Super Mart</span>
+        <h1>{s.title}</h1><p>{s.subtitle}</p>
+        <Link href={s.link} className="btn gold big">{s.buttonText}</Link>
+      </div>
+      <div className="hero-dots">{slides.map((sl, idx) => <button key={sl.id} className={idx === i ? "on" : ""} onClick={() => setI(idx)} aria-label={`Slide ${idx + 1}`} />)}</div>
+    </section>
+  );
+}
+
+export function SaleBanner({ banner }: { banner: Banner }) {
+  const target = useMemo(() => banner.endsAt ? new Date(banner.endsAt).getTime() : Date.now() + 3 * 24 * 3600 * 1000, [banner.endsAt]);
+  const [left, setLeft] = useState(target - Date.now());
+  useEffect(() => { const t = setInterval(() => setLeft(target - Date.now()), 1000); return () => clearInterval(t); }, [target]);
+  const d = Math.max(0, Math.floor(left / 86400000)), h = Math.max(0, Math.floor(left / 3600000) % 24),
+    m = Math.max(0, Math.floor(left / 60000) % 60), sec = Math.max(0, Math.floor(left / 1000) % 60);
+  return (
+    <section className="sale-banner">
+      {banner.image && <img src={banner.image} alt="" />}
+      <div className="sale-content">
+        <span className="eyebrow light">Limited Time Offer</span>
+        <h2>{banner.title}</h2><p>{banner.subtitle}</p>
+        <div className="countdown">
+          {[[d, "Days"], [h, "Hours"], [m, "Minutes"], [sec, "Seconds"]].map(([v, l]) => (
+            <div key={l as string}><strong>{String(v).padStart(2, "0")}</strong><small>{l}</small></div>
+          ))}
+        </div>
+        <Link href={banner.link} className="btn gold">{banner.buttonText}</Link>
+      </div>
+    </section>
+  );
+}
