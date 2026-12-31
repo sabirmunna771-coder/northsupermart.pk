@@ -1,8 +1,9 @@
 # North Super Mart — northsupermart.pk
 
-Premium e-commerce website for North Super Mart: dry fruits, shilajit, oils, jackets, clothes,
-perfume and watches. Cash on Delivery, WhatsApp ordering, coupons, reviews, wishlist, order
-tracking, and a full admin dashboard. The website is in English only.
+Premium e-commerce website for North Super Mart: pure honey, dry fruits and cold-pressed
+oils (plus shilajit, jackets, clothes, perfume and watches categories for later). Cash on
+Delivery, WhatsApp ordering, coupons, reviews, wishlist, order tracking, and a full admin
+dashboard. The website is in English only.
 
 - **Storefront:** home slider, New Year Sale banner with countdown, categories, search/filter/sort,
   Shop by Budget, Premium Picks, product pages with gallery and reviews, cart drawer, checkout,
@@ -14,9 +15,13 @@ tracking, and a full admin dashboard. The website is in English only.
   Coupons, Reviews, Customers, Slider & Banners, Store Settings and SEO & Growth.
 - **Stack:** Next.js (App Router, TypeScript) + Prisma + PostgreSQL, ready for Vercel + Neon.
 
-> **Important:** the seeded catalogue (14 starter products) uses placeholder prices and stock
-> photos. Replace them with real prices and photos in **Admin → Products** before taking orders.
-> The store email is blank by default — add it in **Admin → Store Settings**.
+> **Catalogue:** 15 real products from the SEHDAN Organic rate list (honey, dry fruits,
+> cold-pressed oils). Each product is **one listing with size variants** — for example
+> Beri / Sidr Honey in 250g (Rs. 750), 500g (Rs. 1,500) and 1kg (Rs. 3,000) — never
+> separate listings per size. Cards show "From Rs. X"; the product page has size buttons.
+> Product **photos are stock placeholders** and variant stock starts at 20 per size:
+> replace photos and set real stock in **Admin → Products**. The store email is blank by
+> default — add it in **Admin → Store Settings**.
 
 ## Environment variables
 
@@ -36,12 +41,15 @@ Copy `.env.example` to `.env` for local development. Never commit real secrets.
 npm install
 cp .env.example .env   # fill in values
 npm run db:push        # create tables
-npm run db:seed        # 7 categories, 14 starter products, slides, banner, NEWYEAR10, settings
+npm run db:seed        # 8 categories, 15 real products with size variants, slides, banner, NEWYEAR10, settings
 npm run dev
 ```
 
-Without `DATABASE_URL` the storefront still renders the starter catalogue and shows a setup
-notice, so the site never crashes during setup.
+Without `DATABASE_URL` the storefront still renders the built-in catalogue (the same 15
+real products with variants) and shows a setup notice, so the site never crashes during
+setup. If the database is reachable but the variant table does not exist yet, the
+storefront falls back to the built-in catalogue instead of crashing — but run
+`npm run db:push` (below) so orders and admin saves work against the real database.
 
 ## Deployment (Vercel + Neon)
 
@@ -55,18 +63,28 @@ notice, so the site never crashes during setup.
    Generate the password hash locally first:
    `npm run admin:hash -- "your-strong-password"` and paste the printed value.
 4. **Deploy.** The build runs `prisma generate && next build`.
-5. **Create tables and seed** (once, from your computer with the same `DATABASE_URL` in `.env`):
+5. **Create tables and seed** (from your computer with the same `DATABASE_URL` in `.env`).
+   `db:push` creates/updates tables — including the `ProductVariant` table and the
+   `variantLabel` column on order items — and `db:seed` loads the real catalogue and
+   **deletes the 14 old dummy starter products**. The seed is safe to re-run: it never
+   overwrites owner edits to the real products.
    ```bash
    npm install
    npm run db:push
    npm run db:seed
    ```
+   **Updating the live site to the variant catalogue:** push the code, let Vercel deploy,
+   then run the two commands above against the live `DATABASE_URL` (order matters:
+   deploy first, then `db:push`, then `db:seed`). Until `db:push` runs, the storefront
+   shows the built-in real catalogue; after seeding, the database holds the same 15
+   products and the dummy products are gone.
 6. **Custom domain:** Vercel Project → Settings → Domains → add `northsupermart.pk` and
    `www.northsupermart.pk`. At your domain registrar, set the DNS records Vercel shows
    (usually an `A` record for `@` → `76.76.21.21` and a `CNAME` for `www` → `cname.vercel-dns.com`).
    Wait for DNS to verify; HTTPS is automatic.
 7. **First login:** open `https://northsupermart.pk/admin/login`, sign in, then:
-   - Admin → Products: replace starter prices/photos with real ones.
+   - Admin → Products: replace placeholder photos with real ones, set real stock per
+     size variant, and add products as one listing with size rows (250g / 500g / 1kg).
    - Admin → Store Settings: add the store email, check delivery charges and phone numbers.
    - Admin → Slider & Banners: update the home slider and sale banner.
 

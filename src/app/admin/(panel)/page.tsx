@@ -21,14 +21,18 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const trend = prev7.length ? Math.round(((sum(last7) - sum(prev7)) / Math.max(1, sum(prev7))) * 100) : 0;
   const pendingOrders = d.orders.filter((o: any) => o.status === "Pending");
   const pendingReviews = d.reviews.filter((r: any) => r.status === "Pending");
-  const lowStock = d.products.filter((p: any) => p.stock > 0 && p.stock <= 5);
-  const outStock = d.products.filter((p: any) => p.stock <= 0);
+  const totalStock = (p: any) => (p.variants ?? []).length
+    ? p.variants.reduce((sum: number, v: any) => sum + v.stock, 0) : p.stock;
+  const lowStock = d.products.filter((p: any) => totalStock(p) > 0 && (p.variants ?? []).some((v: any) => v.stock > 0 && v.stock <= 5) || (totalStock(p) > 0 && totalStock(p) <= 5));
+  const outStock = d.products.filter((p: any) => totalStock(p) <= 0);
   const noPhoto = d.products.filter((p: any) => !p.image);
   const emptyCats = d.categories.filter((c: any) => !d.products.some((p: any) => p.categoryId === c.id));
   const customers = new Map<string, number>();
   orders.forEach((o: any) => customers.set(o.phone, (customers.get(o.phone) || 0) + 1));
   const repeat = [...customers.values()].filter((n) => n > 1).length;
-  const stockValue = d.products.reduce((s: number, p: any) => s + (p.salePrice ?? p.price) * p.stock, 0);
+  const stockValue = d.products.reduce((s: number, p: any) => s + ((p.variants ?? []).length
+    ? p.variants.reduce((vs: number, v: any) => vs + (v.salePrice ?? v.price) * v.stock, 0)
+    : (p.salePrice ?? p.price) * p.stock), 0);
   const approved = d.reviews.filter((r: any) => r.status === "Approved");
   const avgRating = approved.length ? approved.reduce((s: number, r: any) => s + r.rating, 0) / approved.length : 0;
   const aov = orders.length ? Math.round(sum(orders) / orders.length) : 0;
@@ -143,7 +147,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <h2>Category Performance</h2>
           {catPerf.map((c: any) => <div className="summary-line" key={c.name}><span>{c.name}</span><span>{c.units} units · <strong>{money(c.revenue)}</strong></span></div>)}
           <h2>Stock Alerts</h2>
-          {[...outStock, ...lowStock].slice(0, 6).map((p: any) => <p key={p.id} style={{ margin: "6px 0" }}>{p.stock <= 0 ? "🔴" : "🟠"} {p.name} — {p.stock} in stock</p>)}
+          {[...outStock, ...lowStock].slice(0, 6).map((p: any) => {
+            const low = (p.variants ?? []).filter((v: any) => v.stock <= 5);
+            return <p key={p.id} style={{ margin: "6px 0" }}>{totalStock(p) <= 0 ? "🔴" : "🟠"} {p.name} — {low.length ? low.map((v: any) => `${v.label}: ${v.stock}`).join(", ") : `${totalStock(p)} in stock`}</p>;
+          })}
           {outStock.length + lowStock.length === 0 && <p className="muted">Stock levels look healthy.</p>}
         </div>
       </div>

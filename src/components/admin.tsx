@@ -50,7 +50,7 @@ export function DbNotice({ connected }: { connected: boolean }) {
   return (
     <div className="notice">
       <strong>Database not connected.</strong> Set <code>DATABASE_URL</code> on Vercel, then run
-      <code> npm run db:push</code> and <code>npm run db:seed</code>. Until then the storefront shows the starter
+      <code> npm run db:push</code> and <code>npm run db:seed</code>. Until then the storefront shows the built-in
       catalogue and admin changes cannot be saved. See README.md for the full setup guide.
     </div>
   );

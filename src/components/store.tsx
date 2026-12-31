@@ -1,12 +1,16 @@
 "use client";
 import Link from "next/link";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { effectivePrice, money, type Banner, type Product, type Settings, type Slide } from "@/lib/fallback";
+import { defaultVariant, effectivePrice, money, variantPrice, type Banner, type Product, type ProductVariant, type Settings, type Slide } from "@/lib/fallback";
 
-type CartItem = { id: string; quantity: number };
+// A cart line is one product in one size variant: the same product in 250g
+// and 1kg is two separate lines.
+export type CartItem = { id: string; variantId?: string; variantLabel?: string; quantity: number };
+export const cartKey = (i: CartItem) => `${i.id}::${i.variantId || i.variantLabel || ""}`;
 type StoreCtx = {
   products: Product[]; settings: Settings; cart: CartItem[]; wishlist: string[];
-  addToCart: (id: string, qty?: number) => void; setQty: (id: string, qty: number) => void;
+  addToCart: (id: string, qty?: number, variant?: ProductVariant) => void;
+  setQty: (key: string, qty: number) => void;
   toggleWishlist: (id: string) => void; clearCart: () => void; openCart: () => void;
 };
 const Ctx = createContext<StoreCtx>(null as any);
@@ -26,8 +30,17 @@ export function StoreProvider({ products, settings, children }: { products: Prod
   useEffect(() => { localStorage.setItem("nsm_wishlist", JSON.stringify(wishlist)); }, [wishlist]);
   const value: StoreCtx = {
     products, settings, cart, wishlist,
-    addToCart: (id, qty = 1) => { setCart((c) => { const f = c.find((i) => i.id === id); return f ? c.map((i) => i.id === id ? { ...i, quantity: i.quantity + qty } : i) : [...c, { id, quantity: qty }]; }); setDrawer(true); },
-    setQty: (id, qty) => setCart((c) => qty <= 0 ? c.filter((i) => i.id !== id) : c.map((i) => i.id === id ? { ...i, quantity: qty } : i)),
+    addToCart: (id, qty = 1, variant) => {
+      const product = products.find((p) => p.id === id);
+      const v = variant ?? (product ? defaultVariant(product) : undefined);
+      const item: CartItem = { id, variantId: v?.id || undefined, variantLabel: v?.label || undefined, quantity: qty };
+      const key = cartKey(item);
+      setCart((c) => c.some((i) => cartKey(i) === key)
+        ? c.map((i) => cartKey(i) === key ? { ...i, quantity: i.quantity + qty } : i)
+        : [...c, item]);
+      setDrawer(true);
+    },
+    setQty: (key, qty) => setCart((c) => qty <= 0 ? c.filter((i) => cartKey(i) !== key) : c.map((i) => cartKey(i) === key ? { ...i, quantity: qty } : i)),
     toggleWishlist: (id) => setWishlist((w) => w.includes(id) ? w.filter((x) => x !== id) : [...w, id]),
     clearCart: () => setCart([]), openCart: () => setDrawer(true),
   };
@@ -35,9 +48,16 @@ export function StoreProvider({ products, settings, children }: { products: Prod
 }
 
 export const cartLines = (cart: CartItem[], products: Product[]) =>
-  cart.map((i) => ({ ...i, product: products.find((p) => p.id === i.id)! })).filter((l) => l.product);
+  cart.map((i) => {
+    const product = products.find((p) => p.id === i.id)!;
+    if (!product) return null;
+    const variant = product.variants.find((v) => v.id === i.variantId)
+      ?? product.variants.find((v) => v.label === i.variantLabel)
+      ?? defaultVariant(product);
+    return { ...i, key: cartKey(i), product, variant, unitPrice: variantPrice(variant) };
+  }).filter(Boolean) as (CartItem & { key: string; product: Product; variant: ProductVariant; unitPrice: number })[];
 export const cartSubtotal = (cart: CartItem[], products: Product[]) =>
-  cartLines(cart, products).reduce((s, l) => s + effectivePrice(l.product) * l.quantity, 0);
+  cartLines(cart, products).reduce((s, l) => s + l.unitPrice * l.quantity, 0);
 
 function CartDrawer({ open, close }: { open: boolean; close: () => void }) {
   const { cart, products, setQty } = useStore();
@@ -48,12 +68,12 @@ function CartDrawer({ open, close }: { open: boolean; close: () => void }) {
       <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="Shopping cart">
         <div className="drawer-head"><h3>Your Cart</h3><button className="icon-btn" onClick={close} aria-label="Close cart">✕</button></div>
         {lines.length === 0 ? <p className="muted pad">Your cart is empty.</p> : lines.map((l) => (
-          <div className="cart-line" key={l.id}>
+          <div className="cart-line" key={l.key}>
             <img src={l.product.image} alt={l.product.name} />
-            <div className="grow"><strong>{l.product.name}</strong><span>{money(effectivePrice(l.product))}</span>
-              <div className="qty"><button onClick={() => setQty(l.id, l.quantity - 1)}>−</button><b>{l.quantity}</b><button onClick={() => setQty(l.id, l.quantity + 1)}>+</button></div>
+            <div className="grow"><strong>{l.product.name}{l.variant.label ? ` (${l.variant.label})` : ""}</strong><span>{money(l.unitPrice)}</span>
+              <div className="qty"><button onClick={() => setQty(l.key, l.quantity - 1)}>−</button><b>{l.quantity}</b><button onClick={() => setQty(l.key, l.quantity + 1)}>+</button></div>
             </div>
-            <strong>{money(effectivePrice(l.product) * l.quantity)}</strong>
+            <strong>{money(l.unitPrice * l.quantity)}</strong>
           </div>
         ))}
         {lines.length > 0 && <>
@@ -76,7 +96,7 @@ export function Header({ categories }: { categories: { slug: string; name: strin
       <header className="header">
         <div className="wrap header-row">
           <Link href="/" aria-label="North Super Mart home"><img className="logo" src="/images/logo.svg" alt="North Super Mart — Premium Shopping From The North" /></Link>
-          <form className="search" action="/shop"><input name="q" placeholder="Search dry fruits, shilajit, perfume, watches…" aria-label="Search products" /><button>Search</button></form>
+          <form className="search" action="/shop"><input name="q" placeholder="Search honey, dry fruits, oils…" aria-label="Search products" /><button>Search</button></form>
           <nav className="header-actions">
             <Link href="/wishlist" aria-label="Wishlist">♡{wishlist.length > 0 && <em>{wishlist.length}</em>}</Link>
             <Link href="/track" aria-label="Track order">▣</Link>
@@ -142,8 +162,15 @@ export function Stars({ rating }: { rating: number }) {
 export function ProductCard({ product }: { product: Product }) {
   const { addToCart, wishlist, toggleWishlist, settings } = useStore();
   const price = effectivePrice(product);
-  const off = product.salePrice ? Math.round((1 - product.salePrice / product.price) * 100) : 0;
-  const wa = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(`Hello! I want to order ${product.name} (${money(price)}) from North Super Mart.`)}`;
+  const multi = product.variants.length > 1;
+  const cheapest = product.variants.length
+    ? [...product.variants].sort((a, b) => variantPrice(a) - variantPrice(b))[0] : null;
+  const off = cheapest?.salePrice ? Math.round((1 - cheapest.salePrice / cheapest.price) * 100) : 0;
+  const sizes = product.variants.map((v) => v.label).join(" · ");
+  const waText = multi
+    ? `Hello! I want to order ${product.name} (${sizes}) from North Super Mart. Prices start at ${money(price)}.`
+    : `Hello! I want to order ${product.name}${sizes ? ` (${sizes})` : ""} (${money(price)}) from North Super Mart.`;
+  const wa = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(waText)}`;
   return (
     <article className="card">
       <Link href={`/product/${product.slug}`} className="card-img">
@@ -157,10 +184,17 @@ export function ProductCard({ product }: { product: Product }) {
         <span className="card-cat">{product.category.name}</span>
         <Link href={`/product/${product.slug}`}><h3>{product.name}</h3></Link>
         {product.reviewCount > 0 && <div className="rating"><Stars rating={product.rating} /> <small>({product.reviewCount})</small></div>}
-        <div className="price"><strong>{money(price)}</strong>{product.salePrice && <s>{money(product.price)}</s>}</div>
-        {product.salePrice && <small className="save">You save {money(product.price - product.salePrice)}</small>}
+        {sizes && <div className="size-chips">{product.variants.map((v) => <span key={v.id}>{v.label}</span>)}</div>}
+        <div className="price">
+          {multi && <small className="muted">From</small>}
+          <strong>{money(price)}</strong>
+          {cheapest?.salePrice && <s>{money(cheapest.price)}</s>}
+        </div>
+        {cheapest?.salePrice && <small className="save">You save {money(cheapest.price - cheapest.salePrice)}</small>}
         <div className="card-actions">
-          <button className="btn green" disabled={product.stock <= 0} onClick={() => addToCart(product.id)}>Add to Cart</button>
+          {multi
+            ? <Link href={`/product/${product.slug}`} className="btn green">Choose Size</Link>
+            : <button className="btn green" disabled={product.stock <= 0} onClick={() => addToCart(product.id)}>Add to Cart</button>}
           <a className="btn wa" href={wa} target="_blank" rel="noreferrer" aria-label="Order on WhatsApp">WhatsApp</a>
         </div>
       </div>

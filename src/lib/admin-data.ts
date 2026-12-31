@@ -10,7 +10,7 @@ export async function getAdminData() {
   if (!hasDb()) return empty;
   try {
     const [products, categories, orders, coupons, reviews, slides, banners, settings] = await Promise.all([
-      prisma.product.findMany({ include: { category: true }, orderBy: { createdAt: "desc" } }),
+      prisma.product.findMany({ include: { category: true, variants: { orderBy: { sortOrder: "asc" } } }, orderBy: { createdAt: "desc" } }),
       prisma.category.findMany({ orderBy: { sortOrder: "asc" } }),
       prisma.order.findMany({ include: { items: true }, orderBy: { createdAt: "desc" } }),
       prisma.coupon.findMany({ orderBy: { code: "asc" } }),

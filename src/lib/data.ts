@@ -11,8 +11,12 @@ export type Storefront = {
 
 const mapProduct = (p: any): Product => {
   const approved = (p.reviews ?? []).filter((r: any) => r.status === "Approved");
+  const variants = [...(p.variants ?? [])].sort((a: any, b: any) => a.sortOrder - b.sortOrder);
   return {
     ...p,
+    variants,
+    // Variant stock is the source of truth; product stock mirrors its sum.
+    stock: variants.length ? variants.reduce((sum: number, v: any) => sum + v.stock, 0) : p.stock,
     rating: approved.length ? approved.reduce((s: number, r: any) => s + r.rating, 0) / approved.length : 0,
     reviewCount: approved.length,
   };
@@ -25,7 +29,7 @@ export async function getStorefront(): Promise<Storefront> {
         prisma.category.findMany({ orderBy: { sortOrder: "asc" } }),
         prisma.product.findMany({
           where: { active: true },
-          include: { category: true, reviews: true },
+          include: { category: true, reviews: true, variants: { orderBy: { sortOrder: "asc" } } },
           orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
         }),
         prisma.slide.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } }),
@@ -43,7 +47,7 @@ export async function getStorefront(): Promise<Storefront> {
         };
       }
     } catch (e) {
-      console.error("Database unreachable, showing starter catalogue.", e);
+      console.error("Database unreachable, showing built-in catalogue.", e);
     }
   }
   return {

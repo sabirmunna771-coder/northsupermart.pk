@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getProduct } from "@/lib/data";
-import { effectivePrice } from "@/lib/fallback";
+import { variantPrice } from "@/lib/fallback";
 import { ProductCard } from "@/components/store";
 import { ProductDetail } from "@/components/shop-client";
 
@@ -26,9 +26,16 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const jsonLd = {
     "@context": "https://schema.org", "@type": "Product", name: product.name,
     description: product.description, image: product.image, category: product.category.name,
-    offers: {
+    offers: product.variants.length > 1 ? {
+      "@type": "AggregateOffer", url: `${site}/product/${product.slug}`, priceCurrency: "PKR",
+      lowPrice: Math.min(...product.variants.map(variantPrice)),
+      highPrice: Math.max(...product.variants.map(variantPrice)),
+      offerCount: product.variants.length,
+      availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+    } : {
       "@type": "Offer", url: `${site}/product/${product.slug}`, priceCurrency: "PKR",
-      price: effectivePrice(product), availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      price: product.variants.length ? variantPrice(product.variants[0]) : product.price,
+      availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
     },
     ...(product.reviewCount > 0 ? { aggregateRating: { "@type": "AggregateRating", ratingValue: product.rating.toFixed(1), reviewCount: product.reviewCount } } : {}),
   };

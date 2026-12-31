@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma, hasDb } from "./db";
 import { getStorefront } from "./data";
-import { effectivePrice } from "./fallback";
+import { defaultVariant, variantPrice } from "./fallback";
 import { SESSION_COOKIE, adminConfigured, isAdmin, makeSession, verifyPassword } from "./auth";
 
 const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -27,16 +27,27 @@ export async function validateCoupon(code: string, subtotal: number) {
 
 export async function placeOrder(input: {
   name: string; phone: string; address: string; city: string; notes: string;
-  couponCode: string; items: { productId: string; quantity: number }[];
+  couponCode: string;
+  items: { productId: string; variantId?: string; variantLabel?: string; quantity: number }[];
 }) {
   if (!hasDb()) return { ok: false, message: "Online ordering is being set up. Please order on WhatsApp at +92 344 8679256." };
   if (!input.name.trim() || !input.phone.trim() || !input.address.trim() || !input.items.length)
     return { ok: false, message: "Please fill your name, phone, address and add at least one product." };
   const store = await getStorefront();
   if (!store.dbConnected) return { ok: false, message: "Online ordering is being set up. Please order on WhatsApp at +92 344 8679256." };
+  // Prices and stock always come from the database variant, never the client.
   const lines = input.items.map((i) => {
     const p = store.products.find((x) => x.id === i.productId);
-    return p ? { productId: p.id, name: p.name, price: effectivePrice(p), quantity: Math.max(1, i.quantity), stock: p.stock } : null;
+    if (!p) return null;
+    const variant = p.variants.find((v) => v.id === i.variantId)
+      ?? p.variants.find((v) => v.label === i.variantLabel)
+      ?? defaultVariant(p);
+    return {
+      productId: p.id, variantId: variant.id, variantLabel: variant.label,
+      name: variant.label ? `${p.name} (${variant.label})` : p.name,
+      price: variantPrice(variant), quantity: Math.max(1, Math.floor(i.quantity) || 1),
+      stock: variant.stock,
+    };
   }).filter(Boolean) as any[];
   if (!lines.length) return { ok: false, message: "Your cart is empty." };
   const out = lines.find((l) => l.quantity > l.stock);
@@ -54,10 +65,13 @@ export async function placeOrder(input: {
         address: input.address.trim(), city: input.city.trim(), notes: input.notes.trim(),
         subtotal, discount, delivery, total: subtotal - discount + delivery,
         couponCode: coupon.ok ? coupon.code! : "",
-        items: { create: lines.map(({ stock, ...l }) => l) },
+        items: { create: lines.map(({ stock, variantId, ...l }) => l) },
       },
     });
-    for (const l of lines) await tx.product.update({ where: { id: l.productId }, data: { stock: { decrement: l.quantity } } });
+    for (const l of lines) {
+      if (l.variantId) await tx.productVariant.update({ where: { id: l.variantId }, data: { stock: { decrement: l.quantity } } });
+      await tx.product.update({ where: { id: l.productId }, data: { stock: { decrement: l.quantity } } });
+    }
     return o;
   });
   refresh();
@@ -82,7 +96,7 @@ export async function trackOrder(orderNumber: string, phone: string) {
     ok: true, order: {
       orderNumber: order.orderNumber, status: order.status, total: order.total,
       createdAt: order.createdAt.toISOString(),
-      items: order.items.map((i) => ({ name: i.name, price: i.price, quantity: i.quantity })),
+      items: order.items.map((i) => ({ name: i.name, variantLabel: i.variantLabel, price: i.price, quantity: i.quantity })),
     },
   };
 }
@@ -111,16 +125,40 @@ const str = (fd: FormData, k: string) => String(fd.get(k) || "").trim();
 export async function saveProduct(fd: FormData) {
   await guard();
   const id = str(fd, "id"); const name = str(fd, "name");
+  // Variant rows from the form: one product, many sizes (250g / 500g / 1kg),
+  // each row with its own label, price, optional sale price and stock.
+  const labels = fd.getAll("variantLabel").map((v) => String(v).trim());
+  const prices = fd.getAll("variantPrice");
+  const salePrices = fd.getAll("variantSalePrice");
+  const stocks = fd.getAll("variantStock");
+  const variants = labels.map((label, i) => ({
+    label,
+    price: Math.max(0, Math.round(Number(prices[i]) || 0)),
+    salePrice: salePrices[i] ? Math.max(0, Math.round(Number(salePrices[i]) || 0)) || null : null,
+    stock: Math.max(0, Math.round(Number(stocks[i]) || 0)),
+    sortOrder: i,
+  })).filter((v) => v.label && v.price > 0);
+  if (!variants.length) throw new Error("Add at least one size variant with a price, for example 250g — Rs. 750.");
+  const cheapest = [...variants].sort((a, b) => a.price - b.price)[0];
   const data = {
     name, slug: slugify(str(fd, "slug") || name), description: str(fd, "description"),
-    price: num(fd, "price"), salePrice: fd.get("salePrice") ? num(fd, "salePrice") : null,
-    stock: num(fd, "stock"), image: str(fd, "image"),
-    gallery: str(fd, "gallery").split("\n").map((s) => s.trim()).filter(Boolean),
+    // Display/from price and total stock stay in sync with the variants.
+    price: cheapest.price, salePrice: cheapest.salePrice,
+    stock: variants.reduce((sum, v) => sum + v.stock, 0),
+    image: str(fd, "image"),
+    gallery: str(fd, "gallery").split("\n").map((x) => x.trim()).filter(Boolean),
     featured: fd.get("featured") === "on", active: fd.get("active") === "on",
     categoryId: str(fd, "categoryId"),
   };
-  if (id) await prisma.product.update({ where: { id }, data });
-  else await prisma.product.create({ data });
+  await prisma.$transaction(async (tx) => {
+    const product = id
+      ? await tx.product.update({ where: { id }, data })
+      : await tx.product.create({ data });
+    await tx.productVariant.deleteMany({ where: { productId: product.id } });
+    await tx.productVariant.createMany({
+      data: variants.map((v) => ({ ...v, productId: product.id })),
+    });
+  });
   refresh(); redirect("/admin/products");
 }
 export async function deleteProduct(fd: FormData) {

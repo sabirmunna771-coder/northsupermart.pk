@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getStorefront } from "@/lib/data";
-import { effectivePrice } from "@/lib/fallback";
+import { effectivePrice, hasSale } from "@/lib/fallback";
 import { ProductCard } from "@/components/store";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Shop All Products",
-  description: "Browse dry fruits, shilajit, oils, jackets, clothes, perfume and watches at North Super Mart. Cash on Delivery across Pakistan.",
+  description: "Browse pure honey, dry fruits and cold-pressed oils at North Super Mart, in 250g, 500g and 1kg packs. Cash on Delivery across Pakistan.",
 };
 
 export default async function ShopPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -18,7 +18,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   if (sp.q) { const q = sp.q.toLowerCase(); products = products.filter((p) => `${p.name} ${p.category.name} ${p.description}`.toLowerCase().includes(q)); }
   if (sp.min) products = products.filter((p) => effectivePrice(p) >= Number(sp.min));
   if (sp.max) products = products.filter((p) => effectivePrice(p) <= Number(sp.max));
-  if (sp.sale) products = products.filter((p) => p.salePrice);
+  if (sp.sale) products = products.filter((p) => hasSale(p));
   if (sp.sort === "price-asc") products = [...products].sort((a, b) => effectivePrice(a) - effectivePrice(b));
   if (sp.sort === "price-desc") products = [...products].sort((a, b) => effectivePrice(b) - effectivePrice(a));
   if (sp.sort === "name") products = [...products].sort((a, b) => a.name.localeCompare(b.name));

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { placeOrder, submitReview, trackOrder, validateCoupon } from "@/lib/actions";
-import { effectivePrice, money, type Product } from "@/lib/fallback";
+import { defaultVariant, money, variantPrice, type Product } from "@/lib/fallback";
 import { ProductCard, Stars, cartLines, cartSubtotal, useStore } from "./store";
 
 export function ProductDetail({ product, reviews }: {
@@ -16,8 +16,10 @@ export function ProductDetail({ product, reviews }: {
   const [img, setImg] = useState(images[0]);
   const [qty, setQty] = useState(1);
   const [msg, setMsg] = useState("");
-  const price = effectivePrice(product);
-  const wa = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(`Hello! I want to order ${product.name} (${money(price)}) from North Super Mart.`)}`;
+  const [variantId, setVariantId] = useState(defaultVariant(product).id);
+  const variant = product.variants.find((v) => v.id === variantId) ?? defaultVariant(product);
+  const price = variantPrice(variant);
+  const wa = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(`Hello! I want to order ${product.name}${variant.label ? ` (${variant.label})` : ""} x ${qty} (${money(price * qty)}) from North Super Mart.`)}`;
   return (
     <div className="product-layout">
       <div>
@@ -28,16 +30,31 @@ export function ProductDetail({ product, reviews }: {
         <span className="eyebrow">{product.category.name}</span>
         <h1 style={{ margin: "8px 0" }}>{product.name}</h1>
         {product.reviewCount > 0 && <div className="rating"><Stars rating={product.rating} /> <span className="muted">{product.rating.toFixed(1)} ({product.reviewCount} reviews)</span></div>}
-        <div className="price" style={{ fontSize: "1.4rem" }}><strong>{money(price)}</strong>{product.salePrice && <s>{money(product.price)}</s>}</div>
-        {product.salePrice && <p className="save">You save {money(product.price - product.salePrice)}</p>}
-        <p className={product.stock > 0 ? "stock-ok" : "stock-out"}>
-          {product.stock > 0 ? `In stock${product.stock <= 5 ? ` — only ${product.stock} left` : ""}` : "Out of stock"}
+        <div className="price" style={{ fontSize: "1.4rem" }}><strong>{money(price)}</strong>{variant.salePrice && <s>{money(variant.price)}</s>}</div>
+        {variant.salePrice && <p className="save">You save {money(variant.price - variant.salePrice)}</p>}
+        {product.variants.length > 1 && (
+          <div className="variant-picker">
+            <span className="variant-label">Choose Size</span>
+            <div className="variant-row">
+              {product.variants.map((v) => (
+                <button key={v.id} type="button" disabled={v.stock <= 0}
+                  className={`variant-btn ${v.id === variant.id ? "on" : ""}`}
+                  onClick={() => { setVariantId(v.id); setQty(1); }}>
+                  <strong>{v.label}</strong>
+                  <small>{v.stock <= 0 ? "Out of stock" : money(variantPrice(v))}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className={variant.stock > 0 ? "stock-ok" : "stock-out"}>
+          {variant.stock > 0 ? `In stock${variant.stock <= 5 ? ` — only ${variant.stock} left` : ""}` : "Out of stock"}
         </p>
         <p className="prose">{product.description}</p>
         <div className="buy-row">
           <span className="qty"><button onClick={() => setQty(Math.max(1, qty - 1))}>−</button><b>{qty}</b><button onClick={() => setQty(qty + 1)}>+</button></span>
-          <button className="btn green big" disabled={product.stock <= 0} onClick={() => addToCart(product.id, qty)}>Add to Cart</button>
-          <button className="btn gold big" disabled={product.stock <= 0} onClick={() => { addToCart(product.id, qty); router.push("/checkout"); }}>Buy Now</button>
+          <button className="btn green big" disabled={variant.stock <= 0} onClick={() => addToCart(product.id, qty, variant)}>Add to Cart</button>
+          <button className="btn gold big" disabled={variant.stock <= 0} onClick={() => { addToCart(product.id, qty, variant); router.push("/checkout"); }}>Buy Now</button>
           <button className="btn ghost" onClick={() => toggleWishlist(product.id)}>{wishlist.includes(product.id) ? "♥ Saved" : "♡ Wishlist"}</button>
         </div>
         <a className="btn wa" href={wa} target="_blank" rel="noreferrer">Order on WhatsApp — {settings.phone1}</a>
@@ -101,7 +118,7 @@ export function CheckoutClient() {
       <form className="form panel" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setMsg("");
         localStorage.setItem("nsm_customer", JSON.stringify(form));
-        const res = await placeOrder({ ...form, couponCode: applied, items: cart.map((i) => ({ productId: i.id, quantity: i.quantity })) });
+        const res = await placeOrder({ ...form, couponCode: applied, items: lines.map((l) => ({ productId: l.product.id, variantId: l.variant.id, variantLabel: l.variant.label, quantity: l.quantity })) });
         setBusy(false);
         if (res.ok) { clearCart(); setDone({ orderNumber: res.orderNumber!, total: res.total! }); }
         else setMsg(res.message || "Something went wrong. Please try WhatsApp ordering.");
@@ -124,11 +141,11 @@ export function CheckoutClient() {
       <div className="panel">
         <h2 style={{ marginTop: 0 }}>Order Summary</h2>
         {lines.map((l) => (
-          <div className="summary-line" key={l.id}>
-            <span>{l.product.name} × {l.quantity}{" "}
-              <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => setQty(l.id, l.quantity - 1)}>−</button>{" "}
-              <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => setQty(l.id, l.quantity + 1)}>+</button>
-            </span><strong>{money(effectivePrice(l.product) * l.quantity)}</strong>
+          <div className="summary-line" key={l.key}>
+            <span>{l.product.name}{l.variant.label ? ` (${l.variant.label})` : ""} × {l.quantity}{" "}
+              <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => setQty(l.key, l.quantity - 1)}>−</button>{" "}
+              <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => setQty(l.key, l.quantity + 1)}>+</button>
+            </span><strong>{money(l.unitPrice * l.quantity)}</strong>
           </div>
         ))}
         <div className="summary-line"><span>Subtotal</span><span>{money(subtotal)}</span></div>
@@ -165,7 +182,7 @@ export function TrackClient() {
       {result?.ok && (
         <div style={{ marginTop: 20 }}>
           <p>Order <strong>{result.order.orderNumber}</strong> — <span className={`status ${result.order.status}`}>{result.order.status}</span></p>
-          {result.order.items.map((i: any, idx: number) => <div className="summary-line" key={idx}><span>{i.name} × {i.quantity}</span><span>{money(i.price * i.quantity)}</span></div>)}
+          {result.order.items.map((i: any, idx: number) => <div className="summary-line" key={idx}><span>{i.name}{i.variantLabel && !i.name.includes(i.variantLabel) ? ` (${i.variantLabel})` : ""} × {i.quantity}</span><span>{money(i.price * i.quantity)}</span></div>)}
           <div className="summary-line"><strong>Total</strong><strong>{money(result.order.total)}</strong></div>
           <p className="muted small">Placed on {new Date(result.order.createdAt).toLocaleString("en-PK")}. Pending → Confirmed → Shipped → Delivered.</p>
         </div>

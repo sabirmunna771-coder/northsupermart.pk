@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getStorefront } from "@/lib/data";
-import { effectivePrice } from "@/lib/fallback";
+import { effectivePrice, hasSale } from "@/lib/fallback";
 import { HeroSlider, ProductCard, SaleBanner } from "@/components/store";
 
 export const dynamic = "force-dynamic";
@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const store = await getStorefront();
   const featured = store.products.filter((p) => p.featured);
-  const premium = [...store.products].filter((p) => effectivePrice(p) >= 5000)
+  const premium = [...store.products].filter((p) => effectivePrice(p) >= 1500)
     .sort((a, b) => effectivePrice(b) - effectivePrice(a)).slice(0, 4);
-  const onSale = store.products.filter((p) => p.salePrice).slice(0, 4);
+  const onSale = store.products.filter((p) => hasSale(p)).slice(0, 4);
   return (
     <>
       <HeroSlider slides={store.slides} />

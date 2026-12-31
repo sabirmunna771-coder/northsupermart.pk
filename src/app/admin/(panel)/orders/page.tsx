@@ -26,7 +26,7 @@ export default async function OrdersPage() {
             <strong>{o.customerName}</strong> · {o.phone}<br />
             {o.address}{o.city ? `, ${o.city}` : ""}{o.notes ? <><br /><span className="muted">Note: {o.notes}</span></> : null}
           </p>
-          {o.items.map((i: any) => <div className="summary-line" key={i.id}><span>{i.name} × {i.quantity}</span><span>{money(i.price * i.quantity)}</span></div>)}
+          {o.items.map((i: any) => <div className="summary-line" key={i.id}><span>{i.name}{i.variantLabel && !i.name.includes(i.variantLabel) ? ` (${i.variantLabel})` : ""} × {i.quantity}</span><span>{money(i.price * i.quantity)}</span></div>)}
           <div className="summary-line"><span>Subtotal {money(o.subtotal)} · Discount −{money(o.discount)} · Delivery {o.delivery === 0 ? "FREE" : money(o.delivery)}</span><strong>{money(o.total)}</strong></div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
             <a className="btn wa" target="_blank" rel="noreferrer"

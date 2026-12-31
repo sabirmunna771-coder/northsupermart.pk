@@ -12,8 +12,13 @@ export async function GET(req: NextRequest) {
   const d = await getAdminData();
   let csv = "";
   if (type === "products") {
-    csv = ["Name,Slug,Category,Price,Sale Price,Stock,Active,Featured",
-      ...d.products.map((p: any) => [p.name, p.slug, p.category?.name, p.price, p.salePrice ?? "", p.stock, p.active, p.featured].map(esc).join(","))].join("\n");
+    csv = ["Name,Slug,Category,From Price,Sizes and Prices,Total Stock,Active,Featured",
+      ...d.products.map((p: any) => [
+        p.name, p.slug, p.category?.name, p.price,
+        (p.variants ?? []).map((v: any) => `${v.label}: Rs. ${v.salePrice ?? v.price} (stock ${v.stock})`).join("; "),
+        (p.variants ?? []).length ? p.variants.reduce((sum: number, v: any) => sum + v.stock, 0) : p.stock,
+        p.active, p.featured,
+      ].map(esc).join(","))].join("\n");
   } else {
     csv = ["Order Number,Date,Customer,Phone,City,Address,Items,Subtotal,Discount,Delivery,Total,Coupon,Status",
       ...d.orders.map((o: any) => [
